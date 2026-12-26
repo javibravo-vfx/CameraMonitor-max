@@ -27,6 +27,7 @@ HINSTANCE instance{};
 const Class_ID kMonitorClass(0x3d1c5e27, 0x52a94f0b);
 constexpr wchar_t kName[] = L"Camera Monitor";
 enum : ParamID { pFrame, pCamera, pAngles, pHeight, pSpeed, pTime, pScene, pLevel, pThirds, pCross, pImperial, pFraming, pObject, pFront, pGround, pOpacity, pSensor, pSize, pAutoSF };
+double cost(); // milliseconds the last redraws spent in the monitor, 0 when none did
 void refresh(); // tells the viewports that what is drawn over them has changed
 void redraw() { refresh(); if (auto* i = GetCOREInterface()) i->RedrawViews(i->GetTime()); }
 CameraObject* baseCamera(INode* n) {
@@ -87,7 +88,15 @@ ParamBlockDesc2 block(0, L"monitor", IDS_TITLE, &desc, P_AUTO_CONSTRUCT | P_AUTO
 #undef FLAG
 
 INT_PTR CALLBACK aboutProc(HWND h, UINT msg, WPARAM wp, LPARAM) {
- if (msg == WM_INITDIALOG) { SetDlgItemTextW(h, IDC_VERSION, L"Camera Monitor " MONITOR_VERSION L" Alpha"); return TRUE; }
+ if (msg == WM_INITDIALOG) { SetDlgItemTextW(h, IDC_VERSION, L"Camera Monitor " MONITOR_VERSION L" Alpha"); SetTimer(h, 1, 500, nullptr); return TRUE; }
+ if (msg == WM_DESTROY) { KillTimer(h, 1); return FALSE; }
+ if (msg == WM_TIMER) { // how much each redraw costs on this computer
+  if (!IsWindowVisible(h)) return TRUE;
+  wchar_t text[64], old[64]{}; const double ms = cost();
+  if (ms > 0) swprintf_s(text, L"Cost per redraw: %.2f ms", ms); else wcscpy_s(text, L"Cost per redraw: -");
+  GetDlgItemTextW(h, IDC_COST, old, 64); if (wcscmp(text, old)) SetDlgItemTextW(h, IDC_COST, text);
+  return TRUE;
+ }
  if (msg == WM_COMMAND && (LOWORD(wp) == IDC_GITHUB || LOWORD(wp) == IDC_UPDATES)) {
   ShellExecuteW(h, L"open", LOWORD(wp) == IDC_GITHUB ? L"https://github.com/javibravo-vfx/CameraMonitor-max" : L"https://github.com/javibravo-vfx/CameraMonitor-max/releases/latest", nullptr, nullptr, SW_SHOWNORMAL);
   return TRUE;
@@ -103,7 +112,10 @@ class MonitorMod final : public Modifier {
  HWND about = nullptr;
 public:
  IParamBlock2* pb = nullptr;
- TimeValue lastTime = 0; Point3 lastPos; ULONG lastNode = 0; bool hasLast = false; // what the previous redraw saw
+ // The movement of the followed object, kept until the time or the object changes: a rig is evaluated as little as possible.
+ struct Motion { bool valid = false, exact = false; ULONG node = 0; TimeValue t = 0; Point3 now, a, b; double seconds = 0; } motion;
+ // Where the camera keeps a parameter, so that its name is looked up once and not in every redraw.
+ struct Slot { CameraObject* camera = nullptr; Class_ID cls; int block = -1; ParamID id = 0; } lensSlot, sensorSlot;
  explicit MonitorMod(bool loading) { if (!loading) desc.MakeAutoParamBlocks(this); }
  ~MonitorMod() override { DeleteAllRefsFromMe(); }
  void DeleteThis() override { delete this; }
@@ -130,7 +142,11 @@ public:
  // The options and the object it follows never concern the camera: the message stops here, so a moving car doesn't make
  // the camera evaluate again.
  RefResult NotifyRefChanged(const Interval&, RefTargetHandle target, PartID&, RefMessage message, BOOL) override {
-  if (message == REFMSG_CHANGE && target == pb) { hasLast = false; refresh(); block.InvalidateUI(pb->LastNotifyParamID()); return REF_STOP; }
+  if (message == REFMSG_CHANGE && target == pb) {
+   motion.exact = false; refresh();
+   if (pb->GetMap() && pb->LastNotifyParamID() != pObject) block.InvalidateUI(pb->LastNotifyParamID());
+   return REF_STOP;
+  }
   return REF_SUCCEED;
  }
  RefTargetHandle Clone(RemapDir& remap) override { auto* m = new MonitorMod(true); m->ReplaceReference(0, remap.CloneRef(pb)); BaseClone(this, m, remap); return m; }
@@ -141,6 +157,8 @@ public:
    combo(map->GetHWnd(), IDC_SIZE, {L"Small", L"Extra small"}, std::clamp(pb->GetInt(pSize), 0, 1));
   }
   about = ip->AddRollupPage(instance, MAKEINTRESOURCEW(IDD_ABOUT), aboutProc, L"About", 0, APPENDROLL_CLOSED);
+  // Max opens a rollout as it was left the last time, whatever the flag says: closed, always.
+  if (auto* rollups = GetCOREInterface()->GetCommandPanelRollup()) if (const int i = rollups->GetPanelIndex(about); i >= 0) rollups->SetPanelOpen(i, FALSE);
  }
  void EndEditParams(IObjParam* ip, ULONG flags, Animatable* next) override {
   if (about) { ip->DeleteRollupPage(about); about = nullptr; }
@@ -160,26 +178,30 @@ MonitorMod* findMonitor(INode* node) {
 monitor::Vec vec(const Point3& p) { return {p.x, p.y, p.z}; }
 
 // A camera's own parameter, in the millimetres it is written in; 0 when it has none.
-double ownMM(CameraObject* c, TimeValue t, std::initializer_list<const wchar_t*> names) {
- for (auto* wanted : names) for (int i = 0; i < c->NumParamBlocks(); ++i) {
-  auto* b = c->GetParamBlock(i); if (!b) continue;
-  for (int j = 0; j < b->NumParams(); ++j) {
-   const ParamID id = b->IndextoID(j); auto& def = b->GetParamDef(id);
-   if (!def.int_name || _wcsicmp(def.int_name, wanted) || (def.type != TYPE_FLOAT && def.type != TYPE_WORLD)) continue;
-   Interval v = FOREVER; const float mm = b->GetFloat(id, t, v); if (mm > 0) return mm;
+double ownMM(MonitorMod::Slot& slot, CameraObject* c, TimeValue t, std::initializer_list<const wchar_t*> names) {
+ if (slot.camera != c || slot.cls != c->ClassID()) {
+  slot = {}; slot.camera = c; slot.cls = c->ClassID();
+  for (auto* wanted : names) for (int i = 0; i < c->NumParamBlocks() && slot.block < 0; ++i) {
+   auto* b = c->GetParamBlock(i); if (!b) continue;
+   for (int j = 0; j < b->NumParams() && slot.block < 0; ++j) {
+    const ParamID id = b->IndextoID(j); auto& def = b->GetParamDef(id);
+    if (def.int_name && !_wcsicmp(def.int_name, wanted) && (def.type == TYPE_FLOAT || def.type == TYPE_WORLD)) { slot.block = i; slot.id = id; }
+   }
   }
  }
- return 0;
+ if (slot.block < 0 || slot.block >= c->NumParamBlocks()) return 0;
+ auto* b = c->GetParamBlock(slot.block); if (!b) return 0;
+ Interval v = FOREVER; const float mm = b->GetFloat(slot.id, t, v); return mm > 0 ? mm : 0;
 }
 // Width of the sensor: the camera's own (Physical, V-Ray, Corona), or Render Setup's aperture for a standard camera.
-double sensorMM(CameraObject* c, TimeValue t, Interface* ip) {
+double sensorMM(MonitorMod* m, CameraObject* c, TimeValue t, Interface* ip) {
  if (auto* ph = dynamic_cast<MaxSDK::IPhysicalCamera*>(c)) { Interval v = FOREVER; const double mm = ph->GetFilmWidth(t, v) * GetSystemUnitScale(UNITS_MILLIMETERS); if (mm > 0) return mm; }
- const double own = ownMM(c, t, {L"film_width", L"film_width_mm", L"filmWidth", L"sensor_width"});
+ const double own = ownMM(m->sensorSlot, c, t, {L"film_width", L"film_width_mm", L"filmWidth", L"sensor_width"});
  return own > 0 ? own : ip->GetRendApertureWidth();
 }
 // Lens as set in the camera, without zoom, breathing or overscan.
-double lensMM(CameraObject* c, TimeValue t, double sensor) {
- if (const double own = ownMM(c, t, {L"focal_length_mm", L"focal_length"}); own > 0) return own;
+double lensMM(MonitorMod* m, CameraObject* c, TimeValue t, double sensor) {
+ if (const double own = ownMM(m->lensSlot, c, t, {L"focal_length_mm", L"focal_length"}); own > 0) return own;
  const double f = c->GetFOV(t); return f > 0 ? sensor / (2 * std::tan(f / 2)) : 0;
 }
 bool shows(MonitorMod* m) { return m && m->pb && m->IsEnabled() && m->IsEnabledInViews(); }
@@ -235,8 +257,9 @@ class Drawer final : public ViewportDisplayCallback {
   if (opacity < 1) gw->setTransparency(0);
   m.opacity = 1; gw->setMaterial(m);
  }
+double dpi = 96, dpiFor = 0;
 public:
- bool used = false; // some camera in this session has drawn its monitor
+ double ms = 0; // what the last redraws cost
  static Color color(monitor::Ink k) {
   switch (k) {
    case monitor::Ink::Box: case monitor::Ink::Black: return Color(0.f, 0.f, 0.f);
@@ -254,17 +277,20 @@ public:
   d.camera = n->GetName(); d.height = (at.z - pb->GetFloat(pGround, t)) * unit;
   std::wstring file = ip->GetCurFileName().data(); if (auto dot = file.rfind(L'.'); dot != std::wstring::npos) file.resize(dot);
   d.scene = file; d.frame = t / GetTicksPerFrame(); d.fps = GetFrameRate();
-  d.sensor = sensorMM(cam, t, ip); d.lens = lensMM(cam, t, d.sensor);
+  d.sensor = sensorMM(m, cam, t, ip); d.lens = lensMM(m, cam, t, d.sensor);
   if (auto* ph = dynamic_cast<MaxSDK::IPhysicalCamera*>(cam)) { Interval v = FOREVER; d.focus = ph->GetFocusDistance(t, v) * unit; d.hasFocus = d.focus > 0; }
   INode* o = pb->GetINode(pObject, t);
   if (!o || !pb->GetInt(pSpeed, t)) return;
   const Matrix3 om = o->GetNodeTM(t); const Point3 now = om.GetRow(3); const ULONG id = o->GetHandle(); const int f = GetTicksPerFrame();
-  Point3 a = now, b = now; double seconds = 0;
-  // While playing, the previous redraw already has the last position: nothing else is evaluated. Stopped, one frame
-  // before and one after.
-  if (ip->IsAnimPlaying() && m->hasLast && m->lastNode == id && t > m->lastTime && t - m->lastTime <= 5 * f) { a = m->lastPos; seconds = TicksToSec(t - m->lastTime); }
-  else { a = o->GetNodeTM(t - f).GetRow(3); b = o->GetNodeTM(t + f).GetRow(3); seconds = TicksToSec(2 * f); }
-  m->lastTime = t; m->lastPos = now; m->lastNode = id; m->hasLast = true;
+  auto& mo = m->motion; const bool known = mo.valid && mo.node == id;
+  const TimeValue gone = known ? t - mo.t : 0;
+  if (known && !gone && mo.exact) {} // the same moment again: another viewport, an orbit, a progressive redraw
+  else if (known && gone && std::abs(gone) <= 5 * f && (ip->IsAnimPlaying() || (GetAsyncKeyState(VK_LBUTTON) & 0x8000)))
+   // playing, or dragging the time slider: the previous redraw already has a position close by
+   mo = {true, true, id, t, now, gone > 0 ? mo.now : now, gone > 0 ? now : mo.now, TicksToSec(std::abs(gone))};
+  else if (known && !gone && (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) mo.now = now; // it is being moved by hand: measured when it is let go
+  else mo = {true, true, id, t, now, o->GetNodeTM(t - f).GetRow(3), o->GetNodeTM(t + f).GetRow(3), TicksToSec(2 * f)};
+  const Point3 a = mo.a, b = mo.b; const double seconds = mo.seconds;
   const int k = std::clamp(pb->GetInt(pFront, t), 0, 5); Point3 nose = om.GetRow(k / 2); if (k % 2) nose = -nose;
   d.hasObject = true; d.distance = Length(now - at) * unit; d.speed = monitor::kmh(vec(a), vec(b), seconds, unit);
   d.hasDrift = monitor::drift(vec(a), vec(b), vec(nose), d.speed, d.drift);
@@ -276,7 +302,7 @@ public:
   auto* ip = GetCOREInterface(); auto* cam = baseCamera(n); auto* gw = v->getGW();
   if (!ip || !cam || !gw || renderAspect(ip) <= 0) return;
   const SIZE q = viewSize(v);
-  used = true;
+  LARGE_INTEGER start{}, stop{}, rate{}; QueryPerformanceCounter(&start);
   try {
    monitor::Data d; d.aspect = renderAspect(ip);
    read(d, t, n, cam, m, ip);
@@ -299,8 +325,10 @@ public:
     return double(it->second);
    };
    // How many pixels Max gives a point here (it depends on its own scaling): asked to its text, not to Windows.
-   gw->SetTextPointSize(20); SIZE em{}; gw->getTextExtents(L"Hg", &em);
-   const double dpi = em.cy > 5 ? em.cy / 1.15 * 72 / 20 : 96;
+   if (ui != dpiFor) {
+    gw->SetTextPointSize(20); SIZE em{}; gw->getTextExtents(L"Hg", &em);
+    dpi = em.cy > 5 ? em.cy / 1.15 * 72 / 20 : 96; dpiFor = ui; widths.clear();
+   }
    const auto items = monitor::layout(q.cx, q.cy, d, o, measure, dpi);
    gw->setRndLimits((limits | GW_COLOR_VERTS | GW_TRANSPARENCY | GW_TRANSPARENT_PASS) & ~(GW_Z_BUFFER | GW_WIREFRAME | GW_TEXTURE | GW_BACKCULL));
    shade(gw, items, monitor::Ink::Black, 1.0f);
@@ -311,17 +339,31 @@ public:
     const Color c = color(i.ink); gw->setColor(LINE_COLOR, c.r, c.g, c.b);
     IPoint3 p[2] = {IPoint3(int(std::lround(i.x0)), int(std::lround(i.y0)), 0), IPoint3(int(std::lround(i.x1)), int(std::lround(i.y1)), 0)}; gw->wPolyline(2, p, nullptr, FALSE, nullptr);
    }
+   int set = 0;
    for (auto& i : items) if (i.kind == monitor::Item::Text) {
-    const Color c = color(i.ink); gw->setColor(TEXT_COLOR, c.r, c.g, c.b); gw->SetTextPointSize(i.points);
+    const Color c = color(i.ink); gw->setColor(TEXT_COLOR, c.r, c.g, c.b);
+    if (i.points != set) { gw->SetTextPointSize(i.points); set = i.points; }
     IPoint3 p(int(std::lround(i.x0)), int(std::lround(i.y0)), 0); gw->wText(&p, i.text.c_str());
    }
    gw->SetTextPointSize(size); gw->SetTextWeight(weight); gw->setRndLimits(limits);
+   QueryPerformanceCounter(&stop); QueryPerformanceFrequency(&rate);
+   const double now = 1000.0 * (stop.QuadPart - start.QuadPart) / rate.QuadPart; ms = ms > 0 ? ms * 0.9 + now * 0.1 : now;
   } catch (...) {}
  }
 } drawer;
+double cost() { return drawer.ms; }
 void refresh() { if (auto* i = GetCOREInterface()) i->NotifyViewportDisplayCallbackChanged(FALSE, &drawer); }
-// The numbers change with every frame: say so before the viewport draws it.
-class Clock final : public TimeChangeCallback { public: void TimeChanged(TimeValue) override { if (drawer.used) refresh(); } } timeClock;
+// Some viewport is looking through a camera with a monitor.
+bool onScreen() {
+ auto* ip = GetCOREInterface7(); if (!ip) return false;
+ for (int i = 0; i < ip->getNumViewports(); ++i) {
+  ViewExp& v = ip->getViewExp(i);
+  if (v.IsAlive() && v.IsEnabled() && v.GetViewType() == VIEW_CAMERA && shows(findMonitor(v.GetViewCamera()))) return true;
+ }
+ return false;
+}
+// The numbers change with every frame: say so before the viewport draws it. Without a monitor in sight, nothing is asked.
+class Clock final : public TimeChangeCallback { public: void TimeChanged(TimeValue) override { if (onScreen()) refresh(); } } timeClock;
 }
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID) { if (reason == DLL_PROCESS_ATTACH) { instance = h; MaxSDK::Util::UseLanguagePackLocale(); DisableThreadLibraryCalls(h); } return TRUE; }
 extern "C" {

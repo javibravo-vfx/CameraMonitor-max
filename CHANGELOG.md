@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+- Lighter on heavy scenes. The object whose speed is shown is evaluated a frame before and after only once per moment, not in every redraw or once per viewport; while playing, dragging the time slider or moving things by hand, never. The camera's parameters and the text size are looked up once.
+- About shows what the monitor costs in each redraw on your computer, in milliseconds.
+- About is always closed when the panel opens.
+
 ## 0.4.3
 - New logo, in the black and yellow of Overscan Modifier.
 
