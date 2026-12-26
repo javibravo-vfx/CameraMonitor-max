@@ -50,7 +50,7 @@ jobs:
       - name: Build plugin
         run: cmake --build build-max --config Release --parallel
       - name: Run core tests
-        run: ctest --test-dir build-max -C Release --output-on-failure
+        run: ctest --test-dir build-max -C Release --output-on-failure --verbose
       - name: Verify native binary and package
         shell: pwsh
         run: |

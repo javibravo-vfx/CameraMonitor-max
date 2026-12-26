@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.0
+- **Letters**: *Smooth* draws the texts with their true outlines, all with the same height, weight and spacing. 3ds Max's own viewport text fits each letter to the pixel grid, which made some smaller than others. There are four ways of doing it for now, to see which one the viewport honours; *Max* is what there was.
+
 ## 0.3.2
 - New logo: the monitor with its black box, its data and a red dot.
 
