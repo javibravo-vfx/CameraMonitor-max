@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.2
+- New logo: the monitor with its black box, its data and a red dot.
+
 ## 0.3.1
 - The text has the same size, and so the same letters, in a small viewport and in a maximized one. Small is the size of Max's own viewport menu.
 - No shadow under the text while the black box is on: it blurred the small letters.
