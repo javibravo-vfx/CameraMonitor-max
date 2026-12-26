@@ -240,7 +240,7 @@ public:
  static Color color(monitor::Ink k) {
   switch (k) {
    case monitor::Ink::Box: case monitor::Ink::Black: return Color(0.f, 0.f, 0.f);
-   case monitor::Ink::Dim: return Color(0.66f, 0.68f, 0.70f); case monitor::Ink::Green: return Color(0.31f, 0.77f, 0.42f);
+   case monitor::Ink::Dim: return Color(0.74f, 0.76f, 0.78f); case monitor::Ink::Green: return Color(0.31f, 0.77f, 0.42f);
    case monitor::Ink::Amber: return Color(0.94f, 0.73f, 0.29f); case monitor::Ink::Soft: return Color(0.6f, 0.6f, 0.6f);
    default: return Color(0.957f, 0.957f, 0.957f);
   }
@@ -284,11 +284,12 @@ public:
    monitor::Options o; o.box = on(pFrame); o.camera = on(pCamera); o.angles = on(pAngles); o.height = on(pHeight); o.speed = on(pSpeed);
    o.time = on(pTime); o.scene = on(pScene); o.level = on(pLevel); o.thirds = on(pThirds); o.cross = on(pCross); o.imperial = on(pImperial);
    o.framing = m->pb->GetFloat(pFraming, t); o.sensor = on(pSensor); o.safeFrame = v->getSFDisplay() != 0;
-   constexpr double sizes[] = {0.5, 0.75, 1.0}; o.text = sizes[std::clamp(m->pb->GetInt(pSize, t), 0, 2)];
    if (o.box && on(pAutoSF) && o.safeFrame != wantsSafeFrame(q, d.aspect) && !sfTimer && GetTickCount() - sfLast > 1000) { sfLast = GetTickCount(); sfTimer = SetTimer(nullptr, 0, 20, setSafeFrames); }
    // Max's menu ([+] [camera] [Standard] [Default Shading]): it has no size to ask for, so this is measured on screen
    const double ui = MaxSDK::UIScaled(100) / 100.0;
    o.menuW = (225 + 7.2 * d.camera.size()) * ui; o.menuH = 28 * ui;
+   constexpr double sizes[] = {11.3, 16, 21.5}; // small: the size of Max's own viewport menu
+   o.text = sizes[std::clamp(m->pb->GetInt(pSize, t), 0, 2)] * ui;
    const DWORD limits = gw->getRndLimits(); const auto size = gw->GetTextPointSize(); const auto weight = gw->GetTextWeight();
    gw->SetTextWeight(400);
    auto measure = [&](const std::wstring& s, int p) {

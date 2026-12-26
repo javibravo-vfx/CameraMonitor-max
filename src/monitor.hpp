@@ -29,7 +29,7 @@ struct Data {
 struct Options {
  bool box = true, camera = true, sensor = true, angles = true, height = true, speed = true, time = true, scene = true;
  bool level = false, thirds = false, cross = false, imperial = false;
- double text = 0.5;        // size of the text and of the bands that hold it: 1 = large
+ double text = 17;         // height of the text in pixels, whatever the viewport's size. The bands that hold it follow it
  bool safeFrame = true;    // the viewport shows Max's Safe Frame: the whole picture fits in it. Without it the picture is as wide as the viewport
  double framing = 0; // aspect the shot is framed for, 0 = the render's
  double menuW = 0, menuH = 0; // Max's own menu at the top left of the viewport, in pixels: the top row stays clear of it

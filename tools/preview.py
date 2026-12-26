@@ -1,7 +1,7 @@
 """Draws what the plug-in would draw (the same list of items from src/) over an image. preview.py <test binary> <out.png> <image>"""
 import subprocess, sys
 from PIL import Image, ImageDraw, ImageFont
-INK = [(0,0,0),(0,0,0),(244,244,244),(168,173,178),(79,196,106),(240,185,74),(153,153,153)]
+INK = [(0,0,0),(0,0,0),(244,244,244),(189,194,199),(79,196,106),(240,185,74),(153,153,153)]
 FONT = "DejaVuSansCondensed.ttf"
 def view(binary, W, H, aspect, framing, plate, *flags, opacity=60):  # flags: text size, then "nosf" without Safe Frames
     im = Image.new("RGB", (W, H), (56, 56, 56)); iw, ih = (W, round(W/aspect)) if W/aspect <= H else (round(H*aspect), H)
@@ -19,7 +19,7 @@ def view(binary, W, H, aspect, framing, plate, *flags, opacity=60):  # flags: te
     return im
 if __name__ == "__main__":
     plate = Image.open(sys.argv[3]).convert("RGB"); b = sys.argv[1]
-    rows = [view(b, 1344, 870, 16/9, 0, plate, "0.5", "nosf"), view(b, 1344, 870, 16/9, 0, plate, "0.75", "nosf"), view(b, 1344, 870, 2.39, 0, plate, "0.5", "nosf")]
+    rows = [view(b, 1344, 870, 16/9, 0, plate, "17", "nosf"), view(b, 1344, 870, 16/9, 0, plate, "24", "nosf"), view(b, 1344, 870, 2.39, 0, plate, "17", "nosf")]
     c = Image.new("RGB", (1384, sum(i.height + 20 for i in rows) + 20), (30, 30, 30)); y = 20
     for i in rows: c.paste(i, (20, y)); y += i.height + 20
     c.save(sys.argv[2])

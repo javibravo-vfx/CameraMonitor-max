@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+- The text has the same size, and so the same letters, in a small viewport and in a maximized one. Small is the size of Max's own viewport menu.
+- No shadow under the text while the black box is on: it blurred the small letters.
+
 ## 0.3.0
 - Texts keep their size and their place while the camera moves or is animated. They used to shrink and grow with the length of the values.
 - **Text size**: Small (new default, half of what it was), Medium or Large. The box follows it.

@@ -5,7 +5,6 @@
 namespace monitor {
 namespace {
 constexpr double kDeg = 57.29577951308232;
-constexpr double kText = 0.0172; // height of the large text, as a part of the picture's width
 // slot: the widest text that may come there. Places and sizes come from it, never from the value, so nothing moves or
 // changes size while the camera does.
 struct Cell { std::wstring label, value, slot; Ink ink = Ink::White; };
@@ -81,9 +80,10 @@ std::vector<Item> layout(double W, double H, const Data& d, const Options& o, co
   right.push_back({L"DRIFT", d.hasDrift ? num(v, 0) + L"\u00b0" + (v < 0.5 ? L"" : d.drift > 0 ? L" R" : L" L") : L"-", L"000\u00b0 R", d.hasDrift && v > 8 ? Ink::Amber : Ink::White});
  }
 
- // One size and one weight for every text (Max draws bold with another typeface). It depends on the viewport only.
+ // One size and one weight for every text (Max draws bold with another typeface). Always the same
+ // in every viewport: Max draws its letters differently at each size, so scaling them with the window changed their look.
  const double U = std::min(std::max(im.w, im.h * 0.8), std::max(W, H * 0.8));
- const int pt = std::max(6, int(std::lround(U * kText * std::clamp(o.text, 0.25, 2.0) * 72 / dpi)));
+ const int pt = std::max(6, int(std::lround(o.text * 72 / dpi)));
  const double em = pt * dpi / 72;
  auto wide = [&](const std::wstring& t) { return t.empty() ? 0 : measure(t, pt); };
  auto room = [&](const Cell& c) { return std::max(wide(c.value), wide(c.slot)); };
@@ -126,9 +126,10 @@ std::vector<Item> layout(double W, double H, const Data& d, const Options& o, co
   fill(x - k, y, x + k, y + U * 0.013, std::abs(d.a.roll) < 0.25 ? Ink::Green : Ink::Amber);
  }
 
- auto text = [&](double x, double y, const std::wstring& t, Ink c) { // a dark copy under it, to read over the picture without the box
+ auto text = [&](double x, double y, const std::wstring& t, Ink c) { // without the box, a dark copy under it to read over the picture
   if (t.empty()) return;
-  out.push_back({Item::Text, x + 1, y + 1, 0, 0, Ink::Black, pt, t}); out.push_back({Item::Text, x, y, 0, 0, c, pt, t}); };
+  if (!o.box) out.push_back({Item::Text, x + 1, y + 1, 0, 0, Ink::Black, pt, t});
+  out.push_back({Item::Text, x, y, 0, 0, c, pt, t}); };
  auto row = [&](double x0, double x1, double yc, std::vector<Cell> cells) {
   while (cells.size() > 1 && need(cells) > x1 - x0) cells.pop_back(); // a tiny viewport
   double sum = 0; for (auto& c : cells) sum += one(c);
@@ -141,7 +142,7 @@ std::vector<Item> layout(double W, double H, const Data& d, const Options& o, co
   }
  };
  auto column = [&](double xc, const std::vector<Cell>& cells) {
-  if (cells.empty()) return;
+  if (cells.empty() || ib - it < em * 2.5 * cells.size()) return; // a tiny viewport
   const double h = ib - it, step = std::min(h / cells.size(), std::max(U * 0.075, em * 4.5)); double y = it + (h - step * cells.size()) / 2 + step / 2;
   auto at = [&](const std::wstring& t) { return std::clamp(xc - wide(t) / 2, 1.0, std::max(1.0, W - wide(t) - 2)); };
   for (auto& c : cells) { text(at(c.label), y - em * 0.22, c.label, Ink::Dim); text(at(c.value), y + em * 0.98, c.value, c.ink); y += step; }

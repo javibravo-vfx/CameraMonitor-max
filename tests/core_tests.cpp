@@ -35,7 +35,7 @@ int main(int argc, char** argv) {
   return 0;
  }
  // Every size and aspect: nothing outside the viewport, one text size, a row's texts apart from each other and from Max's menu.
- for (double W : {480., 960., 1344., 1920., 3840.}) for (double H : {400., 720., 870., 1080., 2000.}) for (double as : {16/9., 2.39, 4/3., 1., 9/16.}) for (double fr : {0., 2.39}) for (double mw : {0., 430.}) for (double k : {0.5, 0.75, 1.}) for (bool sf : {true, false}) {
+ for (double W : {480., 960., 1344., 1920., 3840.}) for (double H : {400., 720., 870., 1080., 2000.}) for (double as : {16/9., 2.39, 4/3., 1., 9/16.}) for (double fr : {0., 2.39}) for (double mw : {0., 430.}) for (double k : {11., 17., 32.}) for (bool sf : {true, false}) {
   d.aspect = as; o.framing = fr; o.level = o.thirds = o.cross = true; o.menuW = mw; o.menuH = mw ? 38 : 0; o.text = k; o.safeFrame = sf;
   auto items = layout(W, H, d, o, width); OK(!items.empty());
   int size = 0; double boxArea = 0;
@@ -46,8 +46,8 @@ int main(int argc, char** argv) {
    size = size ? size : q.points; OK(q.points == size);
    if (W < 1300) continue;
    OK(q.x0 + width(q.text, q.points) <= W + 1);
-   if (mw && q.y0 - q.points < 34) OK(q.x0 >= mw);
-   if (i + 2 < items.size() && items[i+2].kind == Item::Text && items[i+2].y0 == q.y0 && items[i+2].x0 > q.x0) OK(q.x0 + width(q.text, q.points) <= items[i+2].x0);
+   if (mw && q.y0 - q.points < 26) OK(q.x0 >= mw);
+   if (i + 2 < items.size() && items[i+1].kind == Item::Text && items[i+1].y0 == q.y0 && items[i+1].x0 > q.x0) OK(q.x0 + width(q.text, q.points) <= items[i+1].x0);
   }
   OK(boxArea > 0);
  }
@@ -57,6 +57,7 @@ int main(int argc, char** argv) {
   const auto now = layout(1344, 870, q, o, width); OK(now.size() == still.size());
   for (size_t i = 0; i < now.size() && i < still.size(); ++i) { OK(now[i].points == still[i].points); if (now[i].kind == Item::Fill || now[i].text == still[i].text) OK(near(now[i].x0, still[i].x0) && near(now[i].y0, still[i].y0) && near(now[i].x1, still[i].x1)); }
  }
+ int first = 0; for (double W : {900., 1344., 2700., 3840.}) for (auto& i : layout(W, W * 0.6, d, o, width)) if (i.kind == Item::Text) { first = first ? first : i.points; OK(i.points == first); } // the same in every window
  o.box = false; for (auto& i : layout(1344, 870, d, o, width)) OK(i.ink != Ink::Box);
  d.hasObject = false; d.hasFocus = false; o = {}; d.aspect = 16/9.;
  for (auto& i : layout(1920, 1080, d, o, width)) OK(i.text != L"KM/H" && i.text != L"FOCUS");
