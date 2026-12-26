@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
   <title>Camera Monitor</title>
-  <rect x="8" y="36" width="240" height="184" rx="24" fill="#15181C"/>
-  <rect x="40" y="92" width="176" height="72" fill="#8B939A"/>
-  <circle cx="56" cy="64" r="16" fill="#E8413B"/>
-  <rect x="128" y="54" width="88" height="20" rx="10.0" fill="#F2F3F4"/>
-  <rect x="40" y="182" width="88" height="20" rx="10.0" fill="#F2F3F4"/>
+  <rect x="10" y="36" width="236" height="184" rx="24" fill="#101418"/>
+  <rect x="38" y="100" width="180" height="58" rx="4" fill="#F4C443"/>
+  <circle cx="55" cy="70" r="16" fill="#E8413B"/>
+  <rect x="128" y="60" width="90" height="20" rx="10.0" fill="#F4C443"/>
+  <rect x="38" y="178" width="90" height="20" rx="10.0" fill="#F4C443"/>
 </svg>

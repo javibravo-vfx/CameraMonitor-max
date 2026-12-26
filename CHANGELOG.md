@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.3
+- New logo, in the black and yellow of Overscan Modifier.
+
 ## 0.4.2
 - *Smooth* letters are gone: the viewport didn't draw them. The texts use 3ds Max's own letters.
 - Text size: Small, which is the right one, or Extra small. Medium and Large are gone.
