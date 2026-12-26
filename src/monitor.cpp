@@ -5,8 +5,10 @@
 namespace monitor {
 namespace {
 constexpr double kDeg = 57.29577951308232;
-constexpr double kSide = 0.066, kBand = 0.046, kText = 0.0172; // side bands, top and bottom bands, text: parts of the picture's width
-struct Cell { std::wstring label, value; Ink ink = Ink::White; };
+constexpr double kText = 0.0172; // height of the large text, as a part of the picture's width
+// slot: the widest text that may come there. Places and sizes come from it, never from the value, so nothing moves or
+// changes size while the camera does.
+struct Cell { std::wstring label, value, slot; Ink ink = Ink::White; };
 std::wstring num(double v, int decimals, bool sign = false) {
  if (std::abs(v) < 0.5 * std::pow(10.0, -decimals)) { v = 0; sign = false; } // no "-0.0"
  wchar_t b[64]; std::swprintf(b, 64, sign ? L"%+.*f" : L"%.*f", decimals, v); return b;
@@ -47,57 +49,55 @@ Rect fit(double w, double h, double a) {
 }
 std::vector<Item> layout(double W, double H, const Data& d, const Options& o, const Measure& measure, double dpi) {
  std::vector<Item> out;
- const Rect im = fit(W, H, d.aspect);
- if (W < 160 || H < 90 || im.w < 100 || im.h < 50) return out;
+ if (W < 160 || H < 90 || d.aspect <= 0) return out;
+ const Rect im = o.safeFrame ? fit(W, H, d.aspect) : Rect{0, (H - W / d.aspect) / 2, W, W / d.aspect};
+ if (im.w < 100 || im.h < 50) return out;
  out.reserve(64);
- auto fill = [&](double x0, double y0, double x1, double y1, Ink c) { if (x1 - x0 > 0.5 && y1 - y0 > 0.5) out.push_back({Item::Fill, x0, y0, x1, y1, c, 0, {}}); };
+ auto fill = [&](double x0, double y0, double x1, double y1, Ink c) {
+  x0 = std::max(x0, 0.0); y0 = std::max(y0, 0.0); x1 = std::min(x1, W); y1 = std::min(y1, H);
+  if (x1 - x0 > 0.5 && y1 - y0 > 0.5) out.push_back({Item::Fill, x0, y0, x1, y1, c, 0, {}}); };
  auto line = [&](double x0, double y0, double x1, double y1, Ink c) { out.push_back({Item::Line, x0, y0, x1, y1, c, 0, {}}); };
 
  // Data: what the scene doesn't have isn't there.
  std::vector<Cell> top, foot, left, right;
- if (o.camera) {
-  if (d.lens > 0) top.push_back({L"LENS", num(d.lens, std::abs(d.lens - std::round(d.lens)) < 0.05 ? 0 : 1) + L" mm"});
-  if (d.hasFocus) top.push_back({L"FOCUS", length(d.focus, o.imperial)});
- }
- if (o.height) top.push_back({L"HEIGHT", length(d.height, o.imperial)});
- top.push_back({L"ASPECT", aspectName(o.framing > 0 ? o.framing : d.aspect)});
- foot.push_back({L"", d.camera});
- if (o.scene && !d.scene.empty()) foot.push_back({L"", d.scene});
- if (o.time) { foot.push_back({L"FRAME", std::to_wstring(d.frame)}); foot.push_back({L"TC", timecode(d.frame, d.fps)}); }
+ const std::wstring len = o.imperial ? L"0000.0 ft" : L"000.0 m", deg = L"-180.0\u00b0";
+ if (o.camera && d.lens > 0) top.push_back({L"LENS", num(d.lens, std::abs(d.lens - std::round(d.lens)) < 0.05 ? 0 : 1) + L" mm", L"000.0 mm"});
+ if (o.sensor && d.sensor > 0) top.push_back({L"SENSOR", num(d.sensor, std::abs(d.sensor - std::round(d.sensor)) < 0.005 ? 0 : 2) + L" mm", L"00.00 mm"});
+ if (o.camera && d.hasFocus) top.push_back({L"FOCUS", length(d.focus, o.imperial), len});
+ if (o.height) top.push_back({L"HEIGHT", length(d.height, o.imperial), len});
+ top.push_back({L"ASPECT", aspectName(o.framing > 0 ? o.framing : d.aspect), L""});
+ foot.push_back({L"", d.camera, L""});
+ if (o.scene && !d.scene.empty()) foot.push_back({L"", d.scene, L""});
+ if (o.time) { foot.push_back({L"FRAME", std::to_wstring(d.frame), L"00000"}); foot.push_back({L"TC", timecode(d.frame, d.fps), L"00:00:00:00"}); }
  if (o.angles) {
-  left.push_back({L"TILT", num(d.a.tilt, 1, true) + L"\u00b0"});
-  left.push_back({L"ROLL", num(d.a.roll, 1, true) + L"\u00b0", std::abs(d.a.roll) >= 0.25 ? Ink::Amber : Ink::White});
-  left.push_back({L"PAN", num(d.a.pan, 1) + L"\u00b0"});
+  left.push_back({L"TILT", num(d.a.tilt, 1, true) + L"\u00b0", deg});
+  left.push_back({L"ROLL", num(d.a.roll, 1, true) + L"\u00b0", deg, std::abs(d.a.roll) >= 0.25 ? Ink::Amber : Ink::White});
+  left.push_back({L"PAN", num(d.a.pan, 1) + L"\u00b0", deg});
  }
  if (o.speed && d.hasObject) {
-  right.push_back({L"DIST", length(d.distance, o.imperial)});
-  right.push_back({o.imperial ? L"MPH" : L"KM/H", num(o.imperial ? d.speed * 0.621371 : d.speed, 0)});
+  right.push_back({L"DIST", length(d.distance, o.imperial), len});
+  right.push_back({o.imperial ? L"MPH" : L"KM/H", num(o.imperial ? d.speed * 0.621371 : d.speed, 0), L"000"});
   const double v = std::abs(d.drift);
-  right.push_back({L"DRIFT", d.hasDrift ? num(v, 0) + L"\u00b0" + (v < 0.5 ? L"" : d.drift > 0 ? L" R" : L" L") : L"-", d.hasDrift && v > 8 ? Ink::Amber : Ink::White});
+  right.push_back({L"DRIFT", d.hasDrift ? num(v, 0) + L"\u00b0" + (v < 0.5 ? L"" : d.drift > 0 ? L" R" : L" L") : L"-", L"000\u00b0 R", d.hasDrift && v > 8 ? Ink::Amber : Ink::White});
  }
 
- // One size and one weight for every text (Max draws bold with another typeface): the biggest that fits everywhere.
- const double U = std::max(im.w, im.h * 0.8), sd = U * kSide, bh = U * kBand;
+ // One size and one weight for every text (Max draws bold with another typeface). It depends on the viewport only.
+ const double U = std::min(std::max(im.w, im.h * 0.8), std::max(W, H * 0.8));
+ const int pt = std::max(6, int(std::lround(U * kText * std::clamp(o.text, 0.25, 2.0) * 72 / dpi)));
+ const double em = pt * dpi / 72;
+ auto wide = [&](const std::wstring& t) { return t.empty() ? 0 : measure(t, pt); };
+ auto room = [&](const Cell& c) { return std::max(wide(c.value), wide(c.slot)); };
+ auto one = [&](const Cell& c) { return (c.label.empty() ? 0 : wide(c.label) + em * 0.45) + room(c); };
+ auto need = [&](const std::vector<Cell>& cells) { double n = em * (double(cells.size()) - 1); for (auto& c : cells) n += one(c); return n; };
+ const double sd = std::max(wide(deg), wide(L"DRIFT")) + em * 1.1, bh = em * 2.6; // side bands; top and bottom bands
 
  // The picture, framed at another aspect if asked, and the window the box leaves open. The box takes the room the
  // viewport has around the picture; where there is little or none, it goes over its edge, and it is see-through.
  Rect f = im;
  if (o.framing > 0 && std::abs(o.framing - d.aspect) > 0.01) { f = fit(im.w, im.h, o.framing); f.x += im.x; f.y += im.y; }
- auto edge = [](double room, double band) { return room >= band * 0.75 ? room : band; };
- const double il = edge(f.x, sd), ir = W - il, ib = H - edge(H - f.y - f.h, bh), side = std::min(sd, il), low = std::min(bh, H - ib);
+ auto edge = [](double space, double band) { return space >= band * 0.75 ? space : band; };
+ const double il = edge(f.x, sd), ir = W - il, ib = H - edge(H - f.y - f.h, bh), side = std::min(sd, il);
  double it = edge(f.y, bh);
-
- int pt = std::max(6, int(std::lround(U * kText * 72 / dpi)));
- for (; pt > 6; --pt) {
-  double m = 0;
-  for (auto* v : {&left, &right}) for (auto& c : *v) m = std::max({m, measure(c.value, pt), measure(c.label, pt)});
-  if (m <= side * 0.88) break;
- }
- const double em = pt * dpi / 72;
- auto wide = [&](const std::wstring& t) { return t.empty() ? 0 : measure(t, pt); };
- auto one = [&](const Cell& c) { return (c.label.empty() ? 0 : wide(c.label) + em * 0.45) + wide(c.value); };
- auto need = [&](const std::vector<Cell>& cells) { double n = em * (double(cells.size()) - 1); for (auto& c : cells) n += one(c); return n; };
-
  if (f.w < im.w || f.h < im.h) {
   fill(im.x, im.y, im.x + im.w, f.y, Ink::Black); fill(im.x, f.y + f.h, im.x + im.w, im.y + im.h, Ink::Black);
   fill(im.x, f.y, f.x, f.y + f.h, Ink::Black); fill(f.x + f.w, f.y, im.x + im.w, f.y + f.h, Ink::Black);
@@ -106,9 +106,9 @@ std::vector<Item> layout(double W, double H, const Data& d, const Options& o, co
  // A row is as wide as the open window; wider, up to the viewport, when its texts need it (a vertical picture).
  auto half = [&](const std::vector<Cell>& cells) { return std::max((ir - il) / 2, std::min(need(cells) / 2, W / 2 - em * 0.6)); };
  const double mid = (il + ir) / 2, topR = mid + half(top);
- double tx = mid - half(top);
+ double tx = mid - half(top); bool under = false;
  if (o.menuW > 0 && it - bh < o.menuH) {
-  if (topR - o.menuW - em >= need(top)) tx = std::max(tx, o.menuW + em); else it = std::max(it, o.menuH + bh);
+  if (topR - o.menuW - em * 2 >= need(top)) tx = std::max(tx, o.menuW + em * 2); else { it = std::max(it, o.menuH + bh); under = true; }
  }
  if (o.box) { fill(0, 0, W, it, Ink::Box); fill(0, ib, W, H, Ink::Box); fill(0, it, il, ib, Ink::Box); fill(ir, it, W, ib, Ink::Box); }
 
@@ -132,19 +132,22 @@ std::vector<Item> layout(double W, double H, const Data& d, const Options& o, co
  auto row = [&](double x0, double x1, double yc, std::vector<Cell> cells) {
   while (cells.size() > 1 && need(cells) > x1 - x0) cells.pop_back(); // a tiny viewport
   double sum = 0; for (auto& c : cells) sum += one(c);
+  if (!cells.empty()) sum += wide(cells.back().value) - room(cells.back()); // the last one ends at the edge
   const double gap = cells.size() > 1 ? (x1 - x0 - sum) / (cells.size() - 1) : 0;
   double x = x0;
   for (auto& c : cells) {
    if (!c.label.empty()) { text(x, yc + em * 0.36, c.label, Ink::Dim); x += wide(c.label) + em * 0.45; }
-   text(x, yc + em * 0.36, c.value, c.ink); x += wide(c.value) + gap;
+   text(x, yc + em * 0.36, c.value, c.ink); x += room(c) + gap;
   }
  };
  auto column = [&](double xc, const std::vector<Cell>& cells) {
   if (cells.empty()) return;
-  const double h = ib - it, step = std::min(h / cells.size(), U * 0.13); double y = it + (h - step * cells.size()) / 2 + step / 2;
-  for (auto& c : cells) { text(xc - wide(c.label) / 2, y - em * 0.22, c.label, Ink::Dim); text(xc - wide(c.value) / 2, y + em * 0.98, c.value, c.ink); y += step; }
+  const double h = ib - it, step = std::min(h / cells.size(), std::max(U * 0.075, em * 4.5)); double y = it + (h - step * cells.size()) / 2 + step / 2;
+  auto at = [&](const std::wstring& t) { return std::clamp(xc - wide(t) / 2, 1.0, std::max(1.0, W - wide(t) - 2)); };
+  for (auto& c : cells) { text(at(c.label), y - em * 0.22, c.label, Ink::Dim); text(at(c.value), y + em * 0.98, c.value, c.ink); y += step; }
  };
- row(tx, topR, it - std::min(bh, it) / 2, top); row(mid - half(foot), mid + half(foot), ib + low / 2, foot);
+  // in the middle of a band that is a bit bigger than the text needs, next to the picture in a much bigger one
+ row(tx, topR, it <= bh * 2.4 && !under ? it / 2 : it - bh / 2, top); row(mid - half(foot), mid + half(foot), H - ib <= bh * 2.4 ? (ib + H) / 2 : ib + bh / 2, foot);
  column(il - side / 2, left); column(ir + side / 2, right);
  return out;
 }

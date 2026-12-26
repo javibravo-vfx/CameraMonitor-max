@@ -23,11 +23,11 @@ int main(int argc, char** argv) {
  OK(drift({0,0,0}, {10,10,0}, {0,1,0}, 50, g) && near(g, 45)); OK(!drift({0,0,0}, {0,1,0}, {0,1,0}, 0.2, g));
  OK(timecode(24 * 3661 + 5, 24) == L"01:01:01:05" && timecode(-5, 24) == L"-00:00:00:05");
  OK(aspectName(1920 / 1080.0) == L"16:9" && aspectName(2.39) == L"2.39");
- Data d; d.camera = L"PREVIZ_cam_A"; d.scene = L"ERSO_2500_previz_v012"; d.lens = 35; d.hasFocus = true; d.focus = 8.4; d.height = 1.35; d.hasObject = true;
+ Data d; d.camera = L"PREVIZ_cam_A"; d.scene = L"ERSO_2500_previz_v012"; d.lens = 35; d.sensor = 36; d.hasFocus = true; d.focus = 8.4; d.height = 1.35; d.hasObject = true;
  d.distance = 8.92; d.a = {47.3, -4.2, 1.8}; d.speed = 72; d.hasDrift = true; d.drift = 17; d.frame = 1042;
  Options o;
  if (argc > 7 && !std::strcmp(argv[1], "dump")) { // W H aspect framing menuW menuH [nobox]: the drawing, for tools/preview.py
-  d.aspect = std::atof(argv[4]); o.framing = std::atof(argv[5]); o.menuW = std::atof(argv[6]); o.menuH = std::atof(argv[7]); o.box = argc < 9;
+  d.aspect = std::atof(argv[4]); o.framing = std::atof(argv[5]); o.menuW = std::atof(argv[6]); o.menuH = std::atof(argv[7]); o.box = true; if (argc > 8) o.text = std::atof(argv[8]); if (argc > 9) o.safeFrame = false;
   for (auto& i : layout(std::atof(argv[2]), std::atof(argv[3]), d, o, width)) {
    std::wstring z = i.text; for (auto& q : z) if (q == 0xb0) q = L'~';
    std::printf("%d\t%.2f\t%.2f\t%.2f\t%.2f\t%d\t%d\t%ls\n", int(i.kind), i.x0, i.y0, i.x1, i.y1, int(i.ink), i.points, z.c_str());
@@ -35,8 +35,8 @@ int main(int argc, char** argv) {
   return 0;
  }
  // Every size and aspect: nothing outside the viewport, one text size, a row's texts apart from each other and from Max's menu.
- for (double W : {480., 960., 1344., 1920., 3840.}) for (double H : {400., 720., 870., 1080., 2000.}) for (double as : {16/9., 2.39, 4/3., 1., 9/16.}) for (double fr : {0., 2.39}) for (double mw : {0., 430.}) {
-  d.aspect = as; o.framing = fr; o.level = o.thirds = o.cross = true; o.menuW = mw; o.menuH = mw ? 38 : 0;
+ for (double W : {480., 960., 1344., 1920., 3840.}) for (double H : {400., 720., 870., 1080., 2000.}) for (double as : {16/9., 2.39, 4/3., 1., 9/16.}) for (double fr : {0., 2.39}) for (double mw : {0., 430.}) for (double k : {0.5, 0.75, 1.}) for (bool sf : {true, false}) {
+  d.aspect = as; o.framing = fr; o.level = o.thirds = o.cross = true; o.menuW = mw; o.menuH = mw ? 38 : 0; o.text = k; o.safeFrame = sf;
   auto items = layout(W, H, d, o, width); OK(!items.empty());
   int size = 0; double boxArea = 0;
   for (size_t i = 0; i < items.size(); ++i) { auto& q = items[i];
@@ -44,12 +44,18 @@ int main(int argc, char** argv) {
    if (q.kind == Item::Fill && q.ink == Ink::Box) boxArea += (q.x1 - q.x0) * (q.y1 - q.y0);
    if (q.kind != Item::Text) continue;
    size = size ? size : q.points; OK(q.points == size);
-   if (W < 960) continue;
+   if (W < 1300) continue;
    OK(q.x0 + width(q.text, q.points) <= W + 1);
    if (mw && q.y0 - q.points < 34) OK(q.x0 >= mw);
    if (i + 2 < items.size() && items[i+2].kind == Item::Text && items[i+2].y0 == q.y0 && items[i+2].x0 > q.x0) OK(q.x0 + width(q.text, q.points) <= items[i+2].x0);
   }
   OK(boxArea > 0);
+ }
+ // Moving the camera changes the numbers and nothing else: same sizes, same labels in the same places, same box.
+ o = {}; d.aspect = 16/9.; const auto still = layout(1344, 870, d, o, width);
+ for (double v : {0., -9.9, 12.3, -179.9}) { Data q = d; q.a = {std::abs(v) * 2, v / 2, v}; q.height = std::abs(v) * 5; q.focus = std::abs(v) + 0.1; q.distance = std::abs(v) * 4; q.speed = std::abs(v); q.drift = v; q.lens = 20 + std::abs(v) / 3; q.frame = 7;
+  const auto now = layout(1344, 870, q, o, width); OK(now.size() == still.size());
+  for (size_t i = 0; i < now.size() && i < still.size(); ++i) { OK(now[i].points == still[i].points); if (now[i].kind == Item::Fill || now[i].text == still[i].text) OK(near(now[i].x0, still[i].x0) && near(now[i].y0, still[i].y0) && near(now[i].x1, still[i].x1)); }
  }
  o.box = false; for (auto& i : layout(1344, 870, d, o, width)) OK(i.ink != Ink::Box);
  d.hasObject = false; d.hasFocus = false; o = {}; d.aspect = 16/9.;

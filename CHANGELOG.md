@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+- Texts keep their size and their place while the camera moves or is animated. They used to shrink and grow with the length of the values.
+- **Text size**: Small (new default, half of what it was), Medium or Large. The box follows it.
+- **Auto Safe Frame**: the black box also covers around the picture. Max's Safe Frame can't be painted around, so it is turned off where the picture is the same without it, and on where it is needed to see the whole frame.
+- **Sensor** width in mm: the camera's own (Physical, V-Ray), or Render Setup's aperture for a standard camera.
+- **About** rollout, closed, with the version, GitHub and updates. New logo.
+- Panel: *Opacity* and *Lens* are no longer cut.
+
 ## 0.2.0
 - **Black box**: a see-through black frame around the picture with the data on it, with its opacity. It uses the room the viewport has around the picture and, where there is none, lies over its edges; what is under it can still be seen. It replaces *Frame*, which didn't show.
 - One typeface, size and weight for every text.

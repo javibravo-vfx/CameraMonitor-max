@@ -1,3 +1,5 @@
+<img src="assets/logo.png" width="96" alt="Camera Monitor logo">
+
 # Camera Monitor
 
 **Your camera's data over its viewport, for previz in 3ds Max 2025, 2026 and 2027.** A native camera modifier.
@@ -13,7 +15,7 @@ Use **Studio Installer**, or its *Install from ZIP* with the ZIP of the [latest 
 ## Use
 
 1. Select a camera and add **Camera Monitor** from the Modifier List.
-2. Look through it with Safe Frames on (Shift+F).
+2. Look through it. **Auto Safe Frame** turns Max's Safe Frame on only when the viewport needs it to show the whole frame.
 3. For km/h, distance and drift: **Pick object**, and set **Front** to the local axis that points to its front.
 
 **Black box** is a see-through frame around the picture; set its opacity, or turn it off to leave only the data. **Aspect** is for a film framed at another aspect than its render (0 = the render's).

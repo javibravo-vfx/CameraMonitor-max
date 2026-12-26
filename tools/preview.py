@@ -3,11 +3,10 @@ import subprocess, sys
 from PIL import Image, ImageDraw, ImageFont
 INK = [(0,0,0),(0,0,0),(244,244,244),(168,173,178),(79,196,106),(240,185,74),(153,153,153)]
 FONT = "DejaVuSansCondensed.ttf"
-def view(binary, W, H, aspect, framing, plate, *flags, opacity=60):
+def view(binary, W, H, aspect, framing, plate, *flags, opacity=60):  # flags: text size, then "nosf" without Safe Frames
     im = Image.new("RGB", (W, H), (56, 56, 56)); iw, ih = (W, round(W/aspect)) if W/aspect <= H else (round(H*aspect), H)
     s = max(iw/plate.width, ih/plate.height); p = plate.resize((round(plate.width*s), round(plate.height*s)))
     l, t = (p.width-iw)//2, (p.height-ih)//2; X, Y = (W-iw)//2, (H-ih)//2; im.paste(p.crop((l, t, l+iw, t+ih)), (X, Y)); d = ImageDraw.Draw(im, "RGBA")
-    d.rectangle((X, Y, X+iw-1, Y+ih-1), outline=(170, 165, 20))
     rows = [r.split("\t") for r in subprocess.run([binary, "dump", str(W), str(H), str(aspect), str(framing), "445", "42", *flags], capture_output=True, text=True, check=True).stdout.splitlines()]
     for k, x0, y0, x1, y1, ink, pt, text in rows:
         x0, y0, x1, y1 = map(float, (x0, y0, x1, y1)); c = INK[int(ink)]
@@ -20,7 +19,7 @@ def view(binary, W, H, aspect, framing, plate, *flags, opacity=60):
     return im
 if __name__ == "__main__":
     plate = Image.open(sys.argv[3]).convert("RGB"); b = sys.argv[1]
-    rows = [view(b, 1344, 870, 16/9, 0, plate), view(b, 1344, 756, 16/9, 0, plate), view(b, 1344, 870, 2.39, 0, plate)]
+    rows = [view(b, 1344, 870, 16/9, 0, plate, "0.5", "nosf"), view(b, 1344, 870, 16/9, 0, plate, "0.75", "nosf"), view(b, 1344, 870, 2.39, 0, plate, "0.5", "nosf")]
     c = Image.new("RGB", (1384, sum(i.height + 20 for i in rows) + 20), (30, 30, 30)); y = 20
     for i in rows: c.paste(i, (20, y)); y += i.height + 20
     c.save(sys.argv[2])

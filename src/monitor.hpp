@@ -20,15 +20,17 @@ Rect fit(double w, double h, double aspect);
 
 struct Data {
  std::wstring camera, scene;
- double lens = 0, focus = 0, height = 0, distance = 0; // mm, metres (0: not there)
+ double lens = 0, sensor = 0, focus = 0, height = 0, distance = 0; // mm, metres (0: not there)
  bool hasFocus = false, hasObject = false, hasDrift = false;
  Angles a;
  double speed = 0, drift = 0, fps = 24, aspect = 16.0 / 9;
  int frame = 0;
 };
 struct Options {
- bool box = true, camera = true, angles = true, height = true, speed = true, time = true, scene = true;
+ bool box = true, camera = true, sensor = true, angles = true, height = true, speed = true, time = true, scene = true;
  bool level = false, thirds = false, cross = false, imperial = false;
+ double text = 0.5;        // size of the text and of the bands that hold it: 1 = large
+ bool safeFrame = true;    // the viewport shows Max's Safe Frame: the whole picture fits in it. Without it the picture is as wide as the viewport
  double framing = 0; // aspect the shot is framed for, 0 = the render's
  double menuW = 0, menuH = 0; // Max's own menu at the top left of the viewport, in pixels: the top row stays clear of it
 };
