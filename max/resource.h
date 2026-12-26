@@ -29,4 +29,3 @@
 #define IDC_VERSION 1026
 #define IDD_ABOUT 102
 #define IDI_LOGO 103
-#define IDC_LETTERS 1027

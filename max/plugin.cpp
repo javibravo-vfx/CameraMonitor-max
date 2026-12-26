@@ -22,12 +22,11 @@
 #include <Graphics/ViewSystem/IRenderView2.h>
 #include "monitor.hpp"
 #include "resource.h"
-#include "letters.hpp"
 namespace {
 HINSTANCE instance{};
 const Class_ID kMonitorClass(0x3d1c5e27, 0x52a94f0b);
 constexpr wchar_t kName[] = L"Camera Monitor";
-enum : ParamID { pFrame, pCamera, pAngles, pHeight, pSpeed, pTime, pScene, pLevel, pThirds, pCross, pImperial, pFraming, pObject, pFront, pGround, pOpacity, pSensor, pSize, pAutoSF, pLetters };
+enum : ParamID { pFrame, pCamera, pAngles, pHeight, pSpeed, pTime, pScene, pLevel, pThirds, pCross, pImperial, pFraming, pObject, pFront, pGround, pOpacity, pSensor, pSize, pAutoSF };
 void refresh(); // tells the viewports that what is drawn over them has changed
 void redraw() { refresh(); if (auto* i = GetCOREInterface()) i->RedrawViews(i->GetTime()); }
 CameraObject* baseCamera(INode* n) {
@@ -81,8 +80,6 @@ ParamBlockDesc2 block(0, L"monitor", IDS_TITLE, &desc, P_AUTO_CONSTRUCT | P_AUTO
  FLAG(pSensor, L"showSensor", TRUE, IDC_SENSOR),
  pSize, L"textSize", TYPE_INT, 0, 0, p_default, 0,
   p_ui, TYPE_INT_COMBOBOX, IDC_SIZE, 0, p_end,
- pLetters, L"letters", TYPE_INT, 0, 0, p_default, 0,
-  p_ui, TYPE_INT_COMBOBOX, IDC_LETTERS, 0, p_end,
  FLAG(pAutoSF, L"autoSafeFrame", TRUE, IDC_AUTO_SF),
  pOpacity, L"boxOpacity", TYPE_INT, 0, 0, p_default, 60, p_range, 0, 100,
   p_ui, TYPE_SPINNER, EDITTYPE_INT, IDC_OPACITY, IDC_OPACITY_SPIN, 1.0f, p_end,
@@ -141,8 +138,7 @@ public:
   desc.BeginEditParams(ip, this, flags, prev);
   if (auto* map = pb ? pb->GetMap() : nullptr) { // the lists; the block writes the chosen one
    combo(map->GetHWnd(), IDC_FRONT, {L"+X", L"-X", L"+Y", L"-Y", L"+Z", L"-Z"}, pb->GetInt(pFront));
-   combo(map->GetHWnd(), IDC_SIZE, {L"Small", L"Medium", L"Large"}, pb->GetInt(pSize));
-   combo(map->GetHWnd(), IDC_LETTERS, {L"Max", L"Smooth 1", L"Smooth 2", L"Smooth 3", L"Smooth 4"}, pb->GetInt(pLetters));
+   combo(map->GetHWnd(), IDC_SIZE, {L"Small", L"Extra small"}, std::clamp(pb->GetInt(pSize), 0, 1));
   }
   about = ip->AddRollupPage(instance, MAKEINTRESOURCEW(IDD_ABOUT), aboutProc, L"About", 0, APPENDROLL_CLOSED);
  }
@@ -239,32 +235,6 @@ class Drawer final : public ViewportDisplayCallback {
   if (opacity < 1) gw->setTransparency(0);
   m.opacity = 1; gw->setMaterial(m);
  }
- // Smooth letters: a texture per size and colour, made the first time they are needed.
- std::map<int, letters::Font> fonts;
- std::map<std::pair<int, int>, DWORD_PTR> textures;
- const letters::Font& smooth(int em) { auto it = fonts.find(em); if (it == fonts.end()) it = fonts.emplace(em, letters::make(em)).first; return it->second; }
- void trim(GraphicsWindow* gw, int keep) { // sizes left behind while a viewport was being resized
-  if (fonts.size() <= 8) return;
-  for (auto it = textures.begin(); it != textures.end();) if (it->first.first != keep) { if (it->second) gw->freeTextureHandle(it->second); it = textures.erase(it); } else ++it;
-  for (auto it = fonts.begin(); it != fonts.end();) if (it->first != keep) it = fonts.erase(it); else ++it;
- }
- // The ways of asking Max for a texture with its own transparency; which one its viewport driver honours has to be seen.
- bool draw(GraphicsWindow* gw, const letters::Font& f, const monitor::Item& i, int way) {
-  auto [it, fresh] = textures.try_emplace({f.em, int(i.ink)}, 0);
-  if (fresh) { const Color c = color(i.ink); auto d = letters::dib(f, c.r, c.g, c.b); it->second = gw->getTextureHandle(reinterpret_cast<BITMAPINFO*>(d.data())); }
-  if (!it->second || !f.has(i.text)) return false;
-  gw->setTextureByHandle(it->second, 0);
-  gw->setTextureColorOp(0, way == 3 ? GW_TEX_REPLACE : way == 4 ? GW_TEX_ALPHA_BLEND : GW_TEX_MODULATE, GW_TEX_TEXTURE);
-  gw->setTextureAlphaOp(0, way >= 3 ? GW_TEX_REPLACE : GW_TEX_MODULATE, GW_TEX_TEXTURE);
-  Point3 rgb[3] = {Point3(1, 1, 1), Point3(1, 1, 1), Point3(1, 1, 1)};
-  f.place(i.text, i.x0, i.y0, [&](int sx, int sy, int x, int y) {
-   const int x1 = x + f.cw, y1 = y + f.ch; const float u0 = float(sx) / f.w, u1 = float(sx + f.cw) / f.w, v0 = 1 - float(sy) / f.h, v1 = 1 - float(sy + f.ch) / f.h;
-   IPoint3 a[3] = {IPoint3(x, y1, 0), IPoint3(x1, y1, 0), IPoint3(x1, y, 0)}, b[3] = {IPoint3(x, y1, 0), IPoint3(x1, y, 0), IPoint3(x, y, 0)};
-   Point3 ta[3] = {Point3(u0, v1, 0.f), Point3(u1, v1, 0.f), Point3(u1, v0, 0.f)}, tb[3] = {Point3(u0, v1, 0.f), Point3(u1, v0, 0.f), Point3(u0, v0, 0.f)};
-   gw->wPolygon(3, a, rgb, ta); gw->wPolygon(3, b, rgb, tb);
-  });
-  return true;
- }
 public:
  bool used = false; // some camera in this session has drawn its monitor
  static Color color(monitor::Ink k) {
@@ -318,27 +288,20 @@ public:
    // Max's menu ([+] [camera] [Standard] [Default Shading]): it has no size to ask for, so this is measured on screen
    const double ui = MaxSDK::UIScaled(100) / 100.0;
    o.menuW = (225 + 7.2 * d.camera.size()) * ui; o.menuH = 28 * ui;
-   constexpr double sizes[] = {0.0105, 0.014, 0.0185};
-   o.text = sizes[std::clamp(m->pb->GetInt(pSize, t), 0, 2)];
+   constexpr double sizes[] = {0.0105, 0.0085};
+   o.text = sizes[std::clamp(m->pb->GetInt(pSize, t), 0, 1)];
    const DWORD limits = gw->getRndLimits(); const auto size = gw->GetTextPointSize(); const auto weight = gw->GetTextWeight();
    gw->SetTextWeight(400);
-   const int way = std::clamp(m->pb->GetInt(pLetters, t), 0, 4);
-   // How many pixels Max gives a point here (it depends on its own scaling): asked to its text, not to Windows.
-   gw->SetTextPointSize(20); SIZE em{}; gw->getTextExtents(L"Hg", &em);
-   const double maxDpi = em.cy > 5 ? em.cy / 1.15 * 72 / 20 : 96;
-   const double dpi = way ? 72 : maxDpi; // smooth letters are measured in pixels
-   auto plainSize = [&](int p) { return way ? std::max(6, int(std::lround(p * 72 / maxDpi))) : p; };
    auto measure = [&](const std::wstring& s, int p) {
-    if (way) { const auto& f = smooth(p); if (f.ok() && f.has(s)) return f.width(s); }
     if (widths.size() > 2000) widths.clear();
-    const int size = plainSize(p); auto [it, fresh] = widths.try_emplace(std::make_pair(s, size), 0);
-    if (fresh) { gw->SetTextPointSize(size); SIZE e{}; gw->getTextExtents(s.c_str(), &e); it->second = int(e.cx); }
+    auto [it, fresh] = widths.try_emplace(std::make_pair(s, p), 0);
+    if (fresh) { gw->SetTextPointSize(p); SIZE e{}; gw->getTextExtents(s.c_str(), &e); it->second = int(e.cx); }
     return double(it->second);
    };
+   // How many pixels Max gives a point here (it depends on its own scaling): asked to its text, not to Windows.
+   gw->SetTextPointSize(20); SIZE em{}; gw->getTextExtents(L"Hg", &em);
+   const double dpi = em.cy > 5 ? em.cy / 1.15 * 72 / 20 : 96;
    const auto items = monitor::layout(q.cx, q.cy, d, o, measure, dpi);
-   int px = 0; for (auto& i : items) if (i.kind == monitor::Item::Text) { px = i.points; break; }
-   const letters::Font* font = way && px ? &smooth(px) : nullptr; if (font && !font->ok()) font = nullptr;
-   if (font) trim(gw, px);
    gw->setRndLimits((limits | GW_COLOR_VERTS | GW_TRANSPARENCY | GW_TRANSPARENT_PASS) & ~(GW_Z_BUFFER | GW_WIREFRAME | GW_TEXTURE | GW_BACKCULL));
    shade(gw, items, monitor::Ink::Black, 1.0f);
    if (o.box) shade(gw, items, monitor::Ink::Box, m->pb->GetInt(pOpacity, t) / 100.0f);
@@ -348,17 +311,8 @@ public:
     const Color c = color(i.ink); gw->setColor(LINE_COLOR, c.r, c.g, c.b);
     IPoint3 p[2] = {IPoint3(int(std::lround(i.x0)), int(std::lround(i.y0)), 0), IPoint3(int(std::lround(i.x1)), int(std::lround(i.y1)), 0)}; gw->wPolyline(2, p, nullptr, FALSE, nullptr);
    }
-   std::vector<const monitor::Item*> plain;
-   if (font) {
-    Material mat; mat.Ka = mat.Kd = Point3(1, 1, 1); mat.Ks = Point3(0, 0, 0); mat.shininess = mat.shinStrength = 0; mat.selfIllum = 1; mat.opacity = 0.995f;
-    const DWORD base = (limits | GW_TEXTURE | GW_TRANSPARENCY | GW_TRANSPARENT_PASS) & ~(GW_Z_BUFFER | GW_WIREFRAME | GW_BACKCULL);
-    gw->setRndLimits(way == 1 || way == 4 ? base | GW_ILLUM | GW_SHADE_CVERTS : (base | GW_COLOR_VERTS) & ~GW_ILLUM);
-    gw->setMaterial(mat); gw->setTransparency(GW_TRANSPARENCY | GW_TRANSPARENT_PASS);
-    for (auto& i : items) if (i.kind == monitor::Item::Text && !draw(gw, *font, i, way)) plain.push_back(&i);
-    gw->setTextureByHandle(0, 0); gw->setTextureColorOp(); gw->setTextureAlphaOp(); gw->setTransparency(0); mat.opacity = 1; gw->setMaterial(mat); gw->setRndLimits(GW_WIREFRAME);
-   } else for (auto& i : items) if (i.kind == monitor::Item::Text) plain.push_back(&i);
-   for (auto* one : plain) { const auto& i = *one;
-    const Color c = color(i.ink); gw->setColor(TEXT_COLOR, c.r, c.g, c.b); gw->SetTextPointSize(plainSize(i.points));
+   for (auto& i : items) if (i.kind == monitor::Item::Text) {
+    const Color c = color(i.ink); gw->setColor(TEXT_COLOR, c.r, c.g, c.b); gw->SetTextPointSize(i.points);
     IPoint3 p(int(std::lround(i.x0)), int(std::lround(i.y0)), 0); gw->wText(&p, i.text.c_str());
    }
    gw->SetTextPointSize(size); gw->SetTextWeight(weight); gw->setRndLimits(limits);

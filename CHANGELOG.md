@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+- *Smooth* letters are gone: the viewport didn't draw them. The texts use 3ds Max's own letters.
+- Text size: Small, which is the right one, or Extra small. Medium and Large are gone.
+
 ## 0.4.1
 - The text follows the size of the viewport again: the same proportions in a small window and in a maximized one. With *Letters: Smooth* it also keeps its look.
 
