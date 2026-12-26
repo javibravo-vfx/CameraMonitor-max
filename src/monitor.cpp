@@ -80,10 +80,10 @@ std::vector<Item> layout(double W, double H, const Data& d, const Options& o, co
   right.push_back({L"DRIFT", d.hasDrift ? num(v, 0) + L"\u00b0" + (v < 0.5 ? L"" : d.drift > 0 ? L" R" : L" L") : L"-", L"000\u00b0 R", d.hasDrift && v > 8 ? Ink::Amber : Ink::White});
  }
 
- // One size and one weight for every text (Max draws bold with another typeface). Always the same
- // in every viewport: Max draws its letters differently at each size, so scaling them with the window changed their look.
+ // One size and one weight for every text (Max draws bold with another typeface). It follows the picture's size,
+ // in whole pixels and never under 11, where letters stop being readable.
  const double U = std::min(std::max(im.w, im.h * 0.8), std::max(W, H * 0.8));
- const int pt = std::max(6, int(std::lround(o.text * 72 / dpi)));
+ const int pt = std::max(6, int(std::lround(std::max(11.0, std::round(U * o.text)) * 72 / dpi)));
  const double em = pt * dpi / 72;
  auto wide = [&](const std::wstring& t) { return t.empty() ? 0 : measure(t, pt); };
  auto room = [&](const Cell& c) { return std::max(wide(c.value), wide(c.slot)); };

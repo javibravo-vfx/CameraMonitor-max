@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.1
+- The text follows the size of the viewport again: the same proportions in a small window and in a maximized one. With *Letters: Smooth* it also keeps its look.
+
 ## 0.4.0
 - **Letters**: *Smooth* draws the texts with their true outlines, all with the same height, weight and spacing. 3ds Max's own viewport text fits each letter to the pixel grid, which made some smaller than others. There are four ways of doing it for now, to see which one the viewport honours; *Max* is what there was.
 

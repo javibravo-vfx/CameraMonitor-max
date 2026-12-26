@@ -19,7 +19,7 @@ def view(binary, W, H, aspect, framing, plate, *flags, opacity=60):  # flags: te
     return im
 if __name__ == "__main__":
     plate = Image.open(sys.argv[3]).convert("RGB"); b = sys.argv[1]
-    rows = [view(b, 1344, 870, 16/9, 0, plate, "17", "nosf"), view(b, 1344, 870, 16/9, 0, plate, "24", "nosf"), view(b, 1344, 870, 2.39, 0, plate, "17", "nosf")]
+    rows = [view(b, 1344, 870, 16/9, 0, plate, "0.0105", "nosf"), view(b, 1344, 870, 16/9, 0, plate, "0.014", "nosf"), view(b, 1344, 870, 2.39, 0, plate, "0.0105", "nosf")]
     c = Image.new("RGB", (1384, sum(i.height + 20 for i in rows) + 20), (30, 30, 30)); y = 20
     for i in rows: c.paste(i, (20, y)); y += i.height + 20
     c.save(sys.argv[2])
