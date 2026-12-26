@@ -7,20 +7,22 @@
 #include <gencam.h>
 #include <modstack.h>
 #include <units.h>
+#include <winutil.h>
 #include <custcont.h>
 #include <Scene/IPhysicalCamera.h>
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <string>
-#include <tuple>
+#include <utility>
+#include <vector>
 #include "monitor.hpp"
 #include "resource.h"
 namespace {
 HINSTANCE instance{};
 const Class_ID kMonitorClass(0x3d1c5e27, 0x52a94f0b);
 constexpr wchar_t kName[] = L"Camera Monitor";
-enum : ParamID { pFrame, pCamera, pAngles, pHeight, pSpeed, pTime, pScene, pLevel, pThirds, pCross, pImperial, pFraming, pObject, pFront, pGround };
+enum : ParamID { pFrame, pCamera, pAngles, pHeight, pSpeed, pTime, pScene, pLevel, pThirds, pCross, pImperial, pFraming, pObject, pFront, pGround, pOpacity };
 void refresh(); // tells the viewports that what is drawn over them has changed
 void redraw() { refresh(); if (auto* i = GetCOREInterface()) i->RedrawViews(i->GetTime()); }
 CameraObject* baseCamera(INode* n) {
@@ -51,8 +53,8 @@ public:
  void DeleteThis() override {}
 } panelProc;
 #define FLAG(id, name, def, ctl) id, name, TYPE_BOOL, 0, 0, p_default, def, p_ui, TYPE_SINGLECHEKBOX, ctl, p_end
-ParamBlockDesc2 block(0, L"monitor", 0, &desc, P_AUTO_CONSTRUCT | P_AUTO_UI, 0,
- IDD_MONITOR, 0, 0, 0, &panelProc,
+ParamBlockDesc2 block(0, L"monitor", IDS_TITLE, &desc, P_AUTO_CONSTRUCT | P_AUTO_UI, 0,
+ IDD_MONITOR, IDS_TITLE, 0, 0, &panelProc,
  FLAG(pFrame, L"showFrame", TRUE, IDC_FRAME),
  FLAG(pCamera, L"showLens", TRUE, IDC_CAMERA),
  FLAG(pAngles, L"showAngles", TRUE, IDC_ANGLES),
@@ -71,6 +73,8 @@ ParamBlockDesc2 block(0, L"monitor", 0, &desc, P_AUTO_CONSTRUCT | P_AUTO_UI, 0,
   p_ui, TYPE_INT_COMBOBOX, IDC_FRONT, 0, p_end,
  pGround, L"groundZ", TYPE_WORLD, 0, 0, p_default, 0.0f, p_range, -1e9f, 1e9f,
   p_ui, TYPE_SPINNER, EDITTYPE_UNIVERSE, IDC_GROUND, IDC_GROUND_SPIN, SPIN_AUTOSCALE, p_end,
+ pOpacity, L"boxOpacity", TYPE_INT, 0, 0, p_default, 60, p_range, 0, 100,
+  p_ui, TYPE_SPINNER, EDITTYPE_INT, IDC_OPACITY, IDC_OPACITY_SPIN, 1.0f, p_end,
  p_end);
 #undef FLAG
 
@@ -144,8 +148,8 @@ double lensMM(CameraObject* c, TimeValue t, double aperture) {
 }
 
 class Drawer final : public ViewportDisplayCallback {
- std::map<std::tuple<std::wstring, int, bool>, int> widths; // text sizes: labels don't change, so measure them once
- // Line by line along the longer side: how the SDK's own gw.wRect fills a rectangle, and it works in every display driver.
+ std::map<std::pair<std::wstring, int>, int> widths; // text sizes: labels don't change, so measure them once
+ // Line by line along the longer side, like the SDK's own gw.wRect: for the small marks.
  static void fill(GraphicsWindow* gw, const monitor::Item& i) {
   const int x0 = int(std::lround(i.x0)), y0 = int(std::lround(i.y0)), x1 = int(std::lround(i.x1)), y1 = int(std::lround(i.y1));
   const Color c = color(i.ink); gw->setColor(LINE_COLOR, c.r, c.g, c.b);
@@ -153,12 +157,29 @@ class Drawer final : public ViewportDisplayCallback {
   if (x1 - x0 >= y1 - y0) for (int y = y0; y < y1; ++y) { p[0] = IPoint3(x0, y, 0); p[1] = IPoint3(x1, y, 0); gw->wPolyline(2, p, nullptr, FALSE, nullptr); }
   else for (int x = x0; x < x1; ++x) { p[0] = IPoint3(x, y0, 0); p[1] = IPoint3(x, y1, 0); gw->wPolyline(2, p, nullptr, FALSE, nullptr); }
  }
+ // Black rectangles, see-through under 1: the way of the SDK's TestGraphicsWindow sample. Nitrous only takes triangles here.
+ // Every colour of the material is 0, so it stays black with or without the viewport's lights.
+ static void shade(GraphicsWindow* gw, const std::vector<monitor::Item>& items, monitor::Ink ink, float opacity) {
+  if (opacity <= 0) return;
+  Material m; m.Ka = m.Kd = m.Ks = Point3(0, 0, 0); m.shininess = m.shinStrength = 0; m.opacity = opacity;
+  gw->setMaterial(m);
+  if (opacity < 1) gw->setTransparency(GW_TRANSPARENCY | GW_TRANSPARENT_PASS);
+  Point3 rgb[3] = {Point3(0, 0, 0), Point3(0, 0, 0), Point3(0, 0, 0)}, uvw[3] = {Point3(0, 0, 0), Point3(0, 0, 0), Point3(0, 0, 0)};
+  gw->setColor(FILL_COLOR, 0.f, 0.f, 0.f);
+  for (auto& i : items) if (i.kind == monitor::Item::Fill && i.ink == ink) {
+   const int x0 = int(std::lround(i.x0)), y0 = int(std::lround(i.y0)), x1 = int(std::lround(i.x1)), y1 = int(std::lround(i.y1));
+   IPoint3 a[3] = {IPoint3(x0, y1, 0), IPoint3(x1, y1, 0), IPoint3(x1, y0, 0)}, b[3] = {IPoint3(x0, y1, 0), IPoint3(x1, y0, 0), IPoint3(x0, y0, 0)};
+   gw->wPolygon(3, a, rgb, uvw); gw->wPolygon(3, b, rgb, uvw);
+  }
+  if (opacity < 1) gw->setTransparency(0);
+  m.opacity = 1; gw->setMaterial(m);
+ }
 public:
  bool used = false; // some camera in this session has drawn its monitor
  static Color color(monitor::Ink k) {
   switch (k) {
-   case monitor::Ink::Band: return Color(0.125f, 0.141f, 0.169f); case monitor::Ink::Black: return Color(0.f, 0.f, 0.f);
-   case monitor::Ink::Dim: return Color(0.78f, 0.80f, 0.82f); case monitor::Ink::Green: return Color(0.31f, 0.77f, 0.42f);
+   case monitor::Ink::Box: case monitor::Ink::Black: return Color(0.f, 0.f, 0.f);
+   case monitor::Ink::Dim: return Color(0.66f, 0.68f, 0.70f); case monitor::Ink::Green: return Color(0.31f, 0.77f, 0.42f);
    case monitor::Ink::Amber: return Color(0.94f, 0.73f, 0.29f); case monitor::Ink::Soft: return Color(0.6f, 0.6f, 0.6f);
    default: return Color(0.957f, 0.957f, 0.957f);
   }
@@ -198,30 +219,35 @@ public:
    monitor::Data d; d.aspect = double(ip->GetRendWidth()) * ip->GetRendPixelAspect() / ip->GetRendHeight();
    read(d, t, n, cam, m, ip);
    auto on = [&](ParamID id) { return m->pb->GetInt(id, t) != 0; };
-   monitor::Options o; o.frame = on(pFrame); o.camera = on(pCamera); o.angles = on(pAngles); o.height = on(pHeight); o.speed = on(pSpeed);
+   monitor::Options o; o.box = on(pFrame); o.camera = on(pCamera); o.angles = on(pAngles); o.height = on(pHeight); o.speed = on(pSpeed);
    o.time = on(pTime); o.scene = on(pScene); o.level = on(pLevel); o.thirds = on(pThirds); o.cross = on(pCross); o.imperial = on(pImperial);
    o.framing = m->pb->GetFloat(pFraming, t);
+   // Max's menu ([+] [camera] [Standard] [Default Shading]): it has no size to ask for, so this is measured on screen
+   const double ui = MaxSDK::UIScaled(100) / 100.0;
+   o.menuW = (225 + 7.2 * d.camera.size()) * ui; o.menuH = 28 * ui;
    const DWORD limits = gw->getRndLimits(); const auto size = gw->GetTextPointSize(); const auto weight = gw->GetTextWeight();
-   int curSize = -1; bool curBold = false;
-   auto font = [&](int p, bool bold) { if (p != curSize || bold != curBold) { gw->SetTextPointSize(p); gw->SetTextWeight(bold ? 700 : 400); curSize = p; curBold = bold; } };
-   auto measure = [&](const std::wstring& s, int p, bool bold) {
+   gw->SetTextWeight(400);
+   auto measure = [&](const std::wstring& s, int p) {
     if (widths.size() > 2000) widths.clear();
-    auto [it, fresh] = widths.try_emplace(std::make_tuple(s, p, bold), 0);
-    if (fresh) { font(p, bold); SIZE e{}; gw->getTextExtents(s.c_str(), &e); it->second = int(e.cx); }
+    auto [it, fresh] = widths.try_emplace(std::make_pair(s, p), 0);
+    if (fresh) { gw->SetTextPointSize(p); SIZE e{}; gw->getTextExtents(s.c_str(), &e); it->second = int(e.cx); }
     return double(it->second);
    };
    // How many pixels Max gives a point here (it depends on its own scaling): asked to its text, not to Windows.
-   font(20, false); SIZE em{}; gw->getTextExtents(L"Hg", &em);
+   gw->SetTextPointSize(20); SIZE em{}; gw->getTextExtents(L"Hg", &em);
    const double dpi = em.cy > 5 ? em.cy / 1.15 * 72 / 20 : 96;
    const auto items = monitor::layout(q.right, q.bottom, d, o, measure, dpi);
+   gw->setRndLimits((limits | GW_COLOR_VERTS | GW_TRANSPARENCY | GW_TRANSPARENT_PASS) & ~(GW_Z_BUFFER | GW_WIREFRAME | GW_TEXTURE | GW_BACKCULL));
+   shade(gw, items, monitor::Ink::Black, 1.0f);
+   if (o.box) shade(gw, items, monitor::Ink::Box, m->pb->GetInt(pOpacity, t) / 100.0f);
    gw->setRndLimits(GW_WIREFRAME);
-   for (auto& i : items) if (i.kind == monitor::Item::Fill) fill(gw, i);
+   for (auto& i : items) if (i.kind == monitor::Item::Fill && i.ink != monitor::Ink::Box && i.ink != monitor::Ink::Black) fill(gw, i);
    for (auto& i : items) if (i.kind == monitor::Item::Line) {
     const Color c = color(i.ink); gw->setColor(LINE_COLOR, c.r, c.g, c.b);
     IPoint3 p[2] = {IPoint3(int(std::lround(i.x0)), int(std::lround(i.y0)), 0), IPoint3(int(std::lround(i.x1)), int(std::lround(i.y1)), 0)}; gw->wPolyline(2, p, nullptr, FALSE, nullptr);
    }
    for (auto& i : items) if (i.kind == monitor::Item::Text) {
-    const Color c = color(i.ink); gw->setColor(TEXT_COLOR, c.r, c.g, c.b); font(i.points, i.bold);
+    const Color c = color(i.ink); gw->setColor(TEXT_COLOR, c.r, c.g, c.b); gw->SetTextPointSize(i.points);
     IPoint3 p(int(std::lround(i.x0)), int(std::lround(i.y0)), 0); gw->wText(&p, i.text.c_str());
    }
    gw->SetTextPointSize(size); gw->SetTextWeight(weight); gw->setRndLimits(limits);

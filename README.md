@@ -16,7 +16,7 @@ Use **Studio Installer**, or its *Install from ZIP* with the ZIP of the [latest 
 2. Look through it with Safe Frames on (Shift+F).
 3. For km/h, distance and drift: **Pick object**, and set **Front** to the local axis that points to its front.
 
-The picture is never covered by the frame: it only takes the room the viewport leaves around the image. **Aspect** is for a film framed at another aspect than its render (0 = the render's).
+**Black box** is a see-through frame around the picture; set its opacity, or turn it off to leave only the data. **Aspect** is for a film framed at another aspect than its render (0 = the render's).
 
 Early version: test on a copy of your scene.
 

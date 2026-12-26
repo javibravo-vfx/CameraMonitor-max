@@ -27,18 +27,20 @@ struct Data {
  int frame = 0;
 };
 struct Options {
- bool frame = true, camera = true, angles = true, height = true, speed = true, time = true, scene = true;
+ bool box = true, camera = true, angles = true, height = true, speed = true, time = true, scene = true;
  bool level = false, thirds = false, cross = false, imperial = false;
  double framing = 0; // aspect the shot is framed for, 0 = the render's
+ double menuW = 0, menuH = 0; // Max's own menu at the top left of the viewport, in pixels: the top row stays clear of it
 };
-enum class Ink { Band, Black, White, Dim, Green, Amber, Soft };
+// Box: black at the opacity the user chose, over the edges of the picture.
+enum class Ink { Box, Black, White, Dim, Green, Amber, Soft };
 struct Item {
  enum Kind { Fill, Line, Text } kind;
  double x0, y0, x1, y1; // text: x0 = left edge, y0 = baseline
  Ink ink;
- int points = 0; bool bold = false; std::wstring text;
+ int points = 0; std::wstring text;
 };
-using Measure = std::function<double(const std::wstring&, int points, bool bold)>; // width in pixels
+using Measure = std::function<double(const std::wstring&, int points)>; // width in pixels
 // w × h: the viewport in pixels. dpi: pixels per inch of the text.
 std::vector<Item> layout(double w, double h, const Data&, const Options&, const Measure&, double dpi = 96);
 }
